@@ -3,7 +3,7 @@
   const DICT = {
     ko: {
       app_title: 'U-Tapao PMIS 현장 모바일',
-      app_subtitle: '국제공항 확장공사 감리단',
+      app_subtitle: 'U-Tapao 국제공항 확장공사 감리단',
       net_online: '온라인',
       net_offline: '오프라인',
       login_title: '현장 PMIS 로그인',
@@ -276,7 +276,7 @@
     },
     en: {
       app_title: 'U-Tapao PMIS Field',
-      app_subtitle: 'Airport Expansion CSC Supervision',
+      app_subtitle: 'U-Tapao International Airport Expansion Project',
       net_online: 'ONLINE',
       net_offline: 'OFFLINE',
       login_title: 'PMIS Mobile Sign In',
