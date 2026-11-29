@@ -221,6 +221,15 @@
       return;
     }
 
+    // 서버 응답(수 초)을 기다리는 동안 마지막으로 받은 출결 화면을 먼저 보여 준다 (응답이 오면 바로 덮어씀)
+    // 오늘(방콕) 날짜의 기록만 미리 보여 준다 — 어제 상태로 버튼이 잘못 보이는 일을 막음
+    if (!forceOnline) {
+      const today = formatBangkokNow().slice(0, 10);
+      const prev = await global.PMIS_DB.loadState(cacheKey).catch(() => null);
+      if (prev && prev.data && prev.data.attendance && prev.data.attendance.date === today) renderAttendanceCard(prev.data.attendance, prev.data.monthly);
+      else if (user.todayAttendance && user.todayAttendance.date === today) renderAttendanceCard(user.todayAttendance, null);
+    }
+
     try {
       const res = await global.PMIS_API.call('getAttendance', { includeMonthly: true });
       if (res && res.success) {
@@ -309,7 +318,9 @@
       if (res && res.success) {
         toast(type === 'IN' ? PMIS_I18N.t('att_in_ok') : PMIS_I18N.tf('att_out_ok', { h: res.workHours || 0 }), 'success');
         if (type === 'OUT') document.getElementById('attWorkSummaryInput').value = '';
-        await loadAttendance(true);
+        // 서버가 돌려준 오늘 출결로 바로 갱신하고, 월간 합계는 뒤에서 다시 받는다 (기다리지 않음)
+        if (res.attendance) renderAttendanceCard(res.attendance, null);
+        loadAttendance(true).catch(() => {});
       } else {
         toast((res && (res.msg || res.error)) || 'Attendance failed', 'danger');
       }
