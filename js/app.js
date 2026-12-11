@@ -230,6 +230,8 @@
       else if (user.todayAttendance && user.todayAttendance.date === today) renderAttendanceCard(user.todayAttendance, null);
     }
 
+    if (global.PMIS_OT) global.PMIS_OT.load();   // ⏱️ 내 O/T 신청 카드 (기능 꺼짐·비대상이면 숨김)
+    if (global.PMIS_LEAVE) global.PMIS_LEAVE.load();   // 🌴 내 휴가 카드
     try {
       const res = await global.PMIS_API.call('getAttendance', { includeMonthly: true });
       if (res && res.success) {
@@ -321,6 +323,8 @@
         // 서버가 돌려준 오늘 출결로 바로 갱신하고, 월간 합계는 뒤에서 다시 받는다 (기다리지 않음)
         if (res.attendance) renderAttendanceCard(res.attendance, null);
         loadAttendance(true).catch(() => {});
+        // ⏱️ 퇴근 시 사후 신청 안내 (관리자 ①② 스위치, 서버가 otPrompt 를 줄 때만)
+        if (type === 'OUT' && res.otPrompt && global.PMIS_OT) global.PMIS_OT.afterClockOut(res.otPrompt).catch(() => {});
       } else {
         toast((res && (res.msg || res.error)) || 'Attendance failed', 'danger');
       }
@@ -577,6 +581,8 @@
     if (global.PMIS_FIELDMAP) global.PMIS_FIELDMAP.bindEvents();
     if (global.PMIS_OBS) global.PMIS_OBS.bindEvents();
     if (global.PMIS_NOTIFY) global.PMIS_NOTIFY.bindEvents();
+    if (global.PMIS_OT) global.PMIS_OT.bindEvents();
+    if (global.PMIS_LEAVE) global.PMIS_LEAVE.bindEvents();
     if (global.PMIS_UPDATER) global.PMIS_UPDATER.bindEvents();
 
     window.addEventListener('online', () => {
@@ -595,6 +601,8 @@
         if (global.PMIS_FIELDMAP) global.PMIS_FIELDMAP.rerender();
         if (global.PMIS_OBS) global.PMIS_OBS.rerender();
         if (global.PMIS_NOTIFY) global.PMIS_NOTIFY.rerender();
+        if (global.PMIS_OT) global.PMIS_OT.rerender();
+        if (global.PMIS_LEAVE) global.PMIS_LEAVE.rerender();
         if (global.PMIS_UPDATER) global.PMIS_UPDATER.rerender();
       });
     });

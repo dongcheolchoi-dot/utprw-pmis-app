@@ -158,13 +158,22 @@
     return !uCodes.some((u) => u === docCode || ancestors(docCode).indexOf(u) !== -1 || ancestors(u).indexOf(docCode) !== -1);
   }
 
-  function statusBadgeClass(raw) {
-    const u = String(raw || '').toUpperCase();
-    if (u === 'CLOSED' || String(raw).indexOf('종결') !== -1 && String(raw).indexOf('미입력') === -1) return 'badge-green';
-    if (u === 'INSP_DONE' || String(raw).indexOf('검측 완료') !== -1) return 'badge-teal';
-    if (u === 'INSP_ASSIGNED' || String(raw).indexOf('검측원 배정') !== -1) return 'badge-blue';
-    if (u === 'REJECTED' || String(raw).indexOf('반려') !== -1) return 'badge-red';
-    if (u === 'CLOSED_COPY_MISSING' || String(raw).indexOf('미입력') !== -1) return 'badge-amber';
+  // 상태 색 (2026-11-30, 웹 새 화면 U-4 와 같은 규칙)
+  //  진행 중 = 누구 차례: 접수·배정 회색 / 검측원 차례 파랑 / DC 종결 대기(검측 완료·종결본 미입력) 남색
+  //  끝난 건 = 결과 코드: 1 초록 · 2 노랑 · 3 빨강 · 4 회색, 코드 없는 종결 진회색
+  function statusBadgeClass(raw, code) {
+    const s = String(raw || ''), u = s.toUpperCase();
+    const c = (String(code || '').match(/^\s*([1-4])(?!\d)/) || [])[1] || '';
+    if (u === 'CLOSED_COPY_MISSING' || s.indexOf('미입력') !== -1) return 'badge-indigo';
+    if (u === 'CANCELED' || s.indexOf('취소') !== -1) return 'badge-slate';
+    if (u === 'REJECTED' || s.indexOf('반려') !== -1) return 'badge-red';
+    const closed = u === 'CLOSED' || s.indexOf('종결') !== -1;
+    const inspDone = u === 'INSP_DONE' || s.indexOf('검측 완료') !== -1;
+    if (closed || (inspDone && c)) {
+      return ({ '1': 'badge-green', '2': 'badge-amber', '3': 'badge-red', '4': 'badge-slate' })[c] || 'badge-closed';
+    }
+    if (inspDone) return 'badge-indigo';
+    if (u === 'INSP_ASSIGNED' || s.indexOf('검측원 배정') !== -1 || u === 'UNDER_REVIEW' || s.indexOf('담당자 검토') !== -1) return 'badge-blue';
     return 'badge-slate';
   }
 
@@ -291,7 +300,7 @@
               <span class="rev-tag">Rev.${escHtml(rev)}</span>
               ${otherDisc ? `<span class="badge-warn">${escHtml(PMIS_I18N.t('rit_other_disc'))}</span>` : ''}
             </div>
-            <span class="badge ${statusBadgeClass(st)}">${escHtml(PMIS_I18N.translateStatus(st))}</span>
+            <span class="badge ${statusBadgeClass(st, r[18])}">${escHtml(PMIS_I18N.translateStatus(st))}</span>
           </div>
           <div class="card-subject">${escHtml(subj)}</div>
           <div class="card-meta">
@@ -341,6 +350,7 @@
     document.getElementById('inspSheetMeta').textContent = '📍 ' + (row[11] || '-') + '  |  🏷 ' + (row[2] || '-');
     document.getElementById('inspResultCode').value = '1 - Approved';
     document.getElementById('inspRemarks').value = '';
+    prefillInspQty(row);
     stagedPhotos = [];
     renderPhotoGrid();
 
@@ -348,6 +358,52 @@
     modal.classList.remove('hidden');
     sigPad.init(document.getElementById('inspSignatureCanvas'));
     requestAnimationFrame(() => sigPad.clear());
+  }
+
+  // N-3 검측 수량 미리 채우기 (2026-11-30, 웹 JS_RIT ritPrefillInspQty_ 와 같은 규칙)
+  //  이미 구조화된 수량(AF·AG = row[31]·row[32])이 있으면 그 값, 없으면 요청 수량(E열 = row[4]) 문장에 수량이 하나뿐일 때만
+  function qtyUnitNorm(u) {
+    const s = String(u || '').toLowerCase().replace(/\s+/g, '');
+    if (/^(cu\.?m\.?|cum|m3|m³|cubicm)$/.test(s)) return 'm3';
+    if (/^(sq\.?m\.?|sqm|m2|m²)$/.test(s)) return 'm2';
+    if (/^kg\.?$/.test(s)) return 'kg';
+    if (/^tons?$/.test(s)) return 't';
+    if (/^(ea\.?|units?|pcs|nos?\.?|points?)$/.test(s)) return 'EA';
+    if (/^m\.?$/.test(s)) return 'm';
+    return '';
+  }
+  function qtySingle(text) {
+    const s = String(text || '');
+    const re = /(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(cu\.?\s*m\.?|cum|m3|m³|sq\.?\s*m\.?|sqm|m2|m²|kg\.?|tons?|ea\.?|units?|pcs|nos?\.?|points?|m\.?)(?![a-z0-9²³])/gi;
+    const found = {}, list = [];
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const prevCh = s.slice(0, m.index).replace(/\s+$/, '').slice(-1), nextCh = s.slice(re.lastIndex).replace(/^\s+/, '').charAt(0);
+      if (/[x×*]/i.test(prevCh) || /[x×*]/i.test(nextCh)) continue;
+      const unit = qtyUnitNorm(m[2]), value = Number(String(m[1]).replace(/,/g, ''));
+      if (!unit || !isFinite(value) || found[value + '|' + unit]) continue;
+      found[value + '|' + unit] = true; list.push({ value, unit });
+    }
+    return list.length === 1 ? list[0] : null;
+  }
+  function prefillInspQty(row) {
+    const valEl = document.getElementById('inspQtyValue'), unitEl = document.getElementById('inspQtyUnit'), hint = document.getElementById('inspQtyHint');
+    if (!valEl || !unitEl) return;
+    valEl.value = ''; unitEl.value = ''; if (hint) hint.textContent = '';
+    if (!row) return;
+    const reqText = String(row[4] || '').trim();
+    if (hint && reqText) hint.textContent = PMIS_I18N.tf('rit_qty_requested', { text: reqText.length > 80 ? reqText.slice(0, 80) + '…' : reqText });
+    if (String(row[31] || '').trim()) {
+      valEl.value = String(row[31]).replace(/,/g, '');
+      if (unitEl.querySelector('option[value="' + String(row[32] || '') + '"]')) unitEl.value = String(row[32] || '');
+      return;
+    }
+    const one = qtySingle(reqText);
+    if (one) { valEl.value = one.value; unitEl.value = one.unit; }
+  }
+  function readInspQty() {
+    const valEl = document.getElementById('inspQtyValue'), unitEl = document.getElementById('inspQtyUnit');
+    return { qtyValue: valEl ? String(valEl.value).trim() : '', qtyUnit: unitEl ? unitEl.value : '' };
   }
 
   function closeInspectionSheet() {
@@ -563,6 +619,8 @@
       location: String((row && row[11]) || ''),
       resultCode: payload.resultCode || '',
       remarks: payload.remarks || '',
+      qtyValue: payload.qtyValue || '',
+      qtyUnit: payload.qtyUnit || '',
       gpsInfo: payload.gpsInfo || '',
       photo: payload.photo || '',
       originalPhotos: payload.originalPhotos || [],
@@ -598,6 +656,12 @@
       document.getElementById('inspRemarks').focus();
       return;
     }
+    // N-3: 결과 1·2 인데 검측 수량이 비어 있으면 한 번 묻는다 (기성 대조용, 막지는 않음)
+    const qty = readInspQty();
+    if (/^[12]/.test(resultCode) && qty.qtyValue === '' && !confirm(PMIS_I18N.t('rit_qty_missing_confirm'))) {
+      const qEl = document.getElementById('inspQtyValue'); if (qEl) qEl.focus();
+      return;
+    }
 
     const btn = document.getElementById('inspSubmitBtn');
     btn.disabled = true;
@@ -616,6 +680,8 @@
         revNo: revNo,
         resultCode: resultCode,
         remarks: remarks,
+        qtyValue: qty.qtyValue,
+        qtyUnit: qty.qtyUnit,
         photo: collage,
         originalPhotos: photos.map((p) => p.dataUrl),
         sign: sigPad.toDataURL(),
@@ -656,6 +722,8 @@
           revNo: revNo,
           resultCode: resultCode,
           remarks: remarks,
+          qtyValue: qty.qtyValue,
+          qtyUnit: qty.qtyUnit,
           photo: collage,
           originalPhotos: photos.map((p) => p.dataUrl),
           sign: sigPad.toDataURL(),
@@ -767,6 +835,8 @@
           revNo: it.revNo,
           resultCode: it.resultCode,
           remarks: it.remarks,
+          qtyValue: it.qtyValue || '',
+          qtyUnit: it.qtyUnit || '',
           photo: it.photo,
           originalPhotos: it.originalPhotos,
           sign: it.sign,

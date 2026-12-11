@@ -165,6 +165,11 @@ html, body {
 .badge-red { background: #fee2e2; color: #991b1b; }
 .badge-amber { background: #fef3c7; color: #92400e; }
 .badge-slate { background: #e2e8f0; color: #334155; }
+/* 상태 색 (2026-11-30, 웹 새 화면 U-4 와 같은 값): 진행 중 = 누구 차례, 끝난 건 = 결과 */
+.badge-indigo { background: #c7d2fe; color: #312e81; }
+.badge-purple { background: #ede9fe; color: #6d28d9; }
+.badge-orange { background: #ffedd5; color: #c2410c; }
+.badge-closed { background: #475569; color: #ffffff; }
 .badge-warn { font-size: 11px; font-weight: 800; background: #fef3c7; color: #92400e; padding: 2px 6px; border-radius: 6px; margin-left: 4px; }
 
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -386,3 +391,16 @@ html, body {
   .header-actions { flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 62%; }
   .header-actions .icon-btn { padding: 5px 7px; }
 }
+
+/* O/T request card (js/ot.js, 2026-12-10) */
+.ot-row { border-top: 1px solid var(--border); padding: 8px 0; }
+.ot-row:first-child { border-top: 0; }
+.ot-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.ot-desc { font-size: 13px; margin: 3px 0; white-space: pre-wrap; word-break: break-word; }
+.ot-reject { font-size: 12px; color: #b91c1c; margin-bottom: 4px; }
+#otCard .card-top { margin-bottom: 4px; }
+
+/* Leave card (js/leave.js, 2026-12-11) */
+#lvCard .card-top { margin-bottom: 4px; }
+.lv-summary { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.lv-cancelled { opacity: 0.6; }

@@ -19,9 +19,9 @@
   <section id="loginView" class="login-shell">
     <div class="login-top-tools">
       <div class="lang-bar">
-        <button type="button" class="lang-pill-btn" data-lang="ko">KO</button>
         <button type="button" class="lang-pill-btn" data-lang="en">EN</button>
         <button type="button" class="lang-pill-btn" data-lang="th">TH</button>
+        <button type="button" class="lang-pill-btn" data-lang="ko">KO</button>
       </div>
       <button type="button" id="loginSettingsBtn" class="btn-ghost-light">⚙ <span data-i18n="btn_settings">설정</span></button>
     </div>
@@ -69,9 +69,9 @@
         </div>
         <div class="header-actions">
           <div class="lang-bar">
-            <button type="button" class="lang-pill-btn" data-lang="ko">KO</button>
             <button type="button" class="lang-pill-btn" data-lang="en">EN</button>
             <button type="button" class="lang-pill-btn" data-lang="th">TH</button>
+            <button type="button" class="lang-pill-btn" data-lang="ko">KO</button>
           </div>
           <button type="button" id="headerBellBtn" class="icon-btn" title="Notifications">🔔<span id="headerBellBadge" class="bell-badge hidden"></span></button>
           <button type="button" id="headerRefreshBtn" class="icon-btn" title="Refresh">↻<span id="topQueueBadge" class="queue-dot hidden"></span></button>
@@ -121,6 +121,26 @@
             <div class="stat-card"><div id="attMonOt" class="stat-val">0</div><div class="stat-lbl" data-i18n="att_m_ot">OT(h)</div></div>
             <div class="stat-card"><div id="attMonMissing" class="stat-val">0</div><div class="stat-lbl" data-i18n="att_m_missing">미퇴근</div></div>
           </div>
+        </div>
+
+        <!-- ⏱️ 내 O/T 신청 (OT 대상자 + 관리자 ① 스위치 켜짐일 때만 보임, js/ot.js) -->
+        <div id="otCard" class="card hidden">
+          <div class="card-top">
+            <strong>⏱️ <span data-i18n="ot_my_title">내 O/T 신청</span></strong>
+            <button type="button" id="otNewBtn" class="btn-outline-sm" data-i18n="ot_btn_new">+ O/T 신청</button>
+          </div>
+          <div id="otPeriodLine" class="small-muted"></div>
+          <div id="otList"></div>
+        </div>
+
+        <!-- 🌴 내 휴가 (승인 없는 통지, js/leave.js) -->
+        <div id="lvCard" class="card hidden">
+          <div class="card-top">
+            <strong>🌴 <span data-i18n="lv_my_title">내 휴가</span></strong>
+            <button type="button" id="lvNewBtn" class="btn-outline-sm" data-i18n="lv_btn_new">+ 휴가 신청</button>
+          </div>
+          <div id="lvSummary" class="lv-summary"></div>
+          <div id="lvList"></div>
         </div>
       </section>
 
@@ -223,6 +243,19 @@
         </select>
       </div>
 
+      <!-- N-3 검측 수량·단위 (2026-11-30, 웹 검측 창과 같은 규칙): 기존 수량 또는 요청 수량이 하나뿐이면 미리 채움 -->
+      <div class="field-group">
+        <label for="inspQtyValue" data-i18n="rit_qty_label">검측 수량</label>
+        <div style="display:flex; gap:8px;">
+          <input id="inspQtyValue" type="number" step="any" min="0" inputmode="decimal" class="field-input" style="flex:1; min-width:0;">
+          <select id="inspQtyUnit" class="form-select" style="width:96px; flex:none;" aria-label="Unit">
+            <option value="">-</option><option value="m3">m3</option><option value="m2">m2</option><option value="m">m</option>
+            <option value="kg">kg</option><option value="t">t</option><option value="EA">EA</option>
+          </select>
+        </div>
+        <div id="inspQtyHint" class="small-muted" style="margin-top:4px; word-break:break-word;"></div>
+      </div>
+
       <div class="field-group">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
           <label for="inspRemarks" style="margin:0;" data-i18n="rit_remarks">검측 의견 (Remarks)</label>
@@ -323,6 +356,87 @@
     </div>
   </div>
 
+  <!-- ⏱️ O/T REQUEST MODAL (js/ot.js) -->
+  <div id="otModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>⏱️ <span data-i18n="ot_modal_title">O/T 신청</span></h2>
+        <button type="button" id="otCloseBtn" class="btn-outline-sm">✕</button>
+      </div>
+      <div id="otPromptNote" class="info-banner hidden"></div>
+      <div class="field-group">
+        <label for="otDateInput" data-i18n="ot_date">날짜</label>
+        <input id="otDateInput" type="date" class="field-input">
+      </div>
+      <div class="att-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field-group">
+          <label for="otFromInput" data-i18n="ot_from">시작</label>
+          <input id="otFromInput" type="time" class="field-input">
+        </div>
+        <div class="field-group">
+          <label for="otToInput" data-i18n="ot_to">종료</label>
+          <input id="otToInput" type="time" class="field-input">
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="otTypeSel" data-i18n="ot_type">업무 유형</label>
+        <select id="otTypeSel" class="field-input"></select>
+      </div>
+      <div class="field-group">
+        <label for="otDescInput" data-i18n="ot_desc">업무 내용</label>
+        <textarea id="otDescInput" rows="3" class="field-input" maxlength="500" data-i18n-ph="ot_desc_ph"></textarea>
+      </div>
+      <div class="small-muted" data-i18n="ot_policy_note">O/T 는 꼭 필요한 경우에만 해 주세요. 신청은 관리자 승인 후 확정됩니다.</div>
+      <div class="modal-footer-btns">
+        <button type="button" id="otLaterBtn" class="btn-outline-sm" data-i18n="ot_btn_later">나중에</button>
+        <button type="button" id="otSubmitBtn" class="btn-primary-full" data-i18n="ot_btn_submit">신청</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🌴 LEAVE NOTICE MODAL (js/leave.js) -->
+  <div id="lvModal" class="modal-backdrop hidden">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <h2>🌴 <span data-i18n="lv_modal_title">휴가 신청</span></h2>
+        <button type="button" id="lvCloseBtn" class="btn-outline-sm">✕</button>
+      </div>
+      <div class="field-group">
+        <label for="lvTypeSel" data-i18n="lv_type">종류</label>
+        <select id="lvTypeSel" class="field-input"></select>
+      </div>
+      <div class="att-grid" style="grid-template-columns:1fr 1fr;">
+        <div class="field-group">
+          <label for="lvStartInput" data-i18n="lv_start">시작일</label>
+          <input id="lvStartInput" type="date" class="field-input">
+        </div>
+        <div class="field-group">
+          <label for="lvEndInput" data-i18n="lv_end">종료일</label>
+          <input id="lvEndInput" type="date" class="field-input">
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="lvHalfSel" data-i18n="lv_unit">단위</label>
+        <select id="lvHalfSel" class="field-input">
+          <option value="" data-i18n="lv_unit_full">하루 단위</option>
+          <option value="AM" data-i18n="lv_unit_am">오전 반차 (0.5일)</option>
+          <option value="PM" data-i18n="lv_unit_pm">오후 반차 (0.5일)</option>
+        </select>
+        <div id="lvDaysHint" class="small-muted"></div>
+      </div>
+      <div class="field-group">
+        <label for="lvReasonInput" data-i18n="lv_reason">사유</label>
+        <textarea id="lvReasonInput" rows="2" class="field-input" maxlength="300" data-i18n-ph="lv_reason_ph"></textarea>
+      </div>
+      <div id="lvRuleNote" class="small-muted"></div>
+      <div id="lvCertNote" class="info-banner hidden" style="margin-top:6px;"></div>
+      <div class="modal-footer-btns">
+        <button type="button" id="lvLaterBtn" class="btn-outline-sm" data-i18n="ot_btn_later">나중에</button>
+        <button type="button" id="lvSubmitBtn" class="btn-primary-full" data-i18n="lv_btn_submit">통지</button>
+      </div>
+    </div>
+  </div>
+
   <!-- NOTIFICATION LIST MODAL (🔔) -->
   <div id="notifyModal" class="modal-backdrop hidden">
     <div class="modal-sheet">
@@ -409,6 +523,8 @@
   <script src="./js/obs.js"></script>
   <script src="./js/dailydetail.js"></script>
   <script src="./js/notify.js"></script>
+  <script src="./js/ot.js"></script>
+  <script src="./js/leave.js"></script>
   <script src="./js/updater.js"></script>
   <script src="./js/app.js"></script>
 </body>
