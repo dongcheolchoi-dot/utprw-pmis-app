@@ -31,7 +31,7 @@
 
   global.PMIS_CONFIG = {
     APP_NAME: 'U-Tapao PMIS',
-    APP_VERSION: '0.9.3',
+    APP_VERSION: '1.0.1', // 웹앱 CONFIG_PMIS_VERSION 과 같이 올림 (package.json 도 동일)
     TIMEZONE: 'Asia/Bangkok',
     DEFAULT_API_URL: DEFAULT_API_URL,
     STORAGE_KEYS: STORAGE_KEYS,
