@@ -6,7 +6,7 @@
  * - 기능이 꺼져 있거나 서버가 옛 버전이면 카드를 숨긴 채 조용히 넘어간다 (출결 기능과 분리)
  */
 (function (global) {
-  const st = { data: null, busy: false, editId: '' };
+  const st = { data: null, busy: false, editId: '', preset: 'EVENING' };
   const $ = (id) => document.getElementById(id);
   function T(k) { return global.PMIS_I18N.t(k); }
   function TF(k, p) { return global.PMIS_I18N.tf(k, p); }
@@ -32,8 +32,31 @@
   function onDateChange() {
     if (st.editId) return;
     const f = startFor($('otDateInput').value);
-    $('otFromInput').value = f;
-    $('otToInput').value = f ? ('0' + (Number(f.slice(0, 2)) + 2)).slice(-2) + f.slice(2) : '';   // 기본 2시간
+    if (st.preset === 'EARLY' && f) {   // 🌅 조기 근무 (12-23): 근무일만, 기본 06:00 ~ 정규 시작 08:00
+      const r = (st.data && st.data.rules) || {};
+      $('otFromInput').value = r.earlyDefault || '06:00';
+      $('otToInput').value = r.regularStart || '08:00';
+    } else {
+      $('otFromInput').value = f;
+      $('otToInput').value = f ? ('0' + (Number(f.slice(0, 2)) + 2)).slice(-2) + f.slice(2) : '';   // 기본 2시간
+    }
+    earlyWarn();
+  }
+  /** 조기 근무를 당일로 신청하려 하면 경고 (원칙: 전날까지 사전 신청, 12-23) */
+  function earlyWarn() {
+    const w = $('otEarlyWarn');
+    if (!w) return;
+    const date = $('otDateInput').value, from = $('otFromInput').value;
+    const today = (st.data && st.data.today) || new Date().toISOString().slice(0, 10);
+    const reg = (st.data && st.data.rules && st.data.rules.regularStart) || '08:00';
+    w.classList.toggle('hidden', !(!st.editId && date && from && startFor(date) && from < reg && date <= today));
+  }
+  function setPreset(kind) {
+    st.preset = kind === 'EARLY' ? 'EARLY' : 'EVENING';
+    const ev = $('otPresetEvening'), ea = $('otPresetEarly');
+    if (ev) ev.style.fontWeight = st.preset === 'EVENING' ? '700' : '';
+    if (ea) ea.style.fontWeight = st.preset === 'EARLY' ? '700' : '';
+    onDateChange();
   }
   function canRequest() { const d = st.data; return !!(d && d.eligible && d.features && d.features.REQUEST); }
 
@@ -99,9 +122,12 @@
     $('otDateInput').disabled = !!edit;
     $('otDateInput').min = prompt || edit ? '' : first;
     $('otDateInput').value = edit ? edit.date : ((prompt && prompt.date) || first);
-    onDateChange();
+    const pr = $('otPresetRow');
+    if (pr) pr.classList.toggle('hidden', !!(prompt || edit));   // 퇴근 안내·변경은 시간이 정해져 있음
+    setPreset('EVENING');
     if (prompt) { $('otFromInput').value = prompt.from || $('otFromInput').value; $('otToInput').value = prompt.to || ''; }
     if (edit) { $('otFromInput').value = edit.planFrom; $('otToInput').value = edit.planTo; }
+    earlyWarn();
     $('otTypeSel').value = edit ? edit.workType : '';
     $('otDescInput').value = edit ? edit.description : '';
     const sb = $('otSubmitBtn');
@@ -132,7 +158,8 @@
       const editId = st.editId;
       const res = await global.PMIS_API.call(editId ? 'updateOtRequest' : 'submitOtRequest', editId ? Object.assign({ otId: editId }, payload) : payload);
       if (res && res.success) {
-        toast(editId ? T('ot_change_done') : TF(res.kind === 'POST' ? 'ot_saved_post' : 'ot_saved', { h: res.hours }), 'success');
+        if (!editId && res.earlySameDay) toast(T('ot_saved_early_sameday'), 'warning');   // 🌅 조기 근무 당일 신청
+        else toast(editId ? T('ot_change_done') : TF(res.kind === 'POST' ? 'ot_saved_post' : 'ot_saved', { h: res.hours }), 'success');
         closeModal();
         load();
       } else {
@@ -170,6 +197,9 @@
     on('otLaterBtn', 'click', closeModal);
     on('otSubmitBtn', 'click', submit);
     on('otDateInput', 'change', onDateChange);
+    on('otFromInput', 'change', earlyWarn);
+    on('otPresetEvening', 'click', () => setPreset('EVENING'));
+    on('otPresetEarly', 'click', () => setPreset('EARLY'));
     const list = $('otList');
     if (list) list.addEventListener('click', (ev) => {
       const c = ev.target.closest('[data-ot-change]');

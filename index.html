@@ -368,6 +368,11 @@
         <label for="otDateInput" data-i18n="ot_date">날짜</label>
         <input id="otDateInput" type="date" class="field-input">
       </div>
+      <div id="otPresetRow" class="att-grid" style="grid-template-columns:1fr 1fr; margin-bottom:6px;">
+        <button type="button" id="otPresetEvening" class="btn-outline-sm" data-i18n="ot_preset_evening">🌙 저녁 O/T</button>
+        <button type="button" id="otPresetEarly" class="btn-outline-sm" data-i18n="ot_preset_early">🌅 조기 근무</button>
+      </div>
+      <div id="otEarlyWarn" class="info-banner hidden" data-i18n="ot_early_sameday_warn">조기 근무는 전날까지 사전 신청하는 것이 원칙입니다. 부득이한 경우에만 당일 신청하며, 사후 신청으로 표시됩니다.</div>
       <div class="att-grid" style="grid-template-columns:1fr 1fr;">
         <div class="field-group">
           <label for="otFromInput" data-i18n="ot_from">시작</label>
@@ -378,6 +383,7 @@
           <input id="otToInput" type="time" class="field-input">
         </div>
       </div>
+      <div class="small-muted" style="margin-bottom:6px;" data-i18n="ot_early_note">정규 시작(08:00) 전 근무는 '조기 근무'로 신청합니다. 08:00~17:00 은 넣을 수 없고, 조기 근무와 저녁 O/T 는 따로 신청합니다.</div>
       <div class="field-group">
         <label for="otTypeSel" data-i18n="ot_type">업무 유형</label>
         <select id="otTypeSel" class="field-input"></select>
