@@ -104,6 +104,18 @@
     return type === 'RIT_ASSIGNED' ? p.notifyRitAssigned : p.notifyNewTask;
   }
 
+  /** 관리자용 O/T·휴가 항목(hr)은 화면 언어로 문구를 만든다 (2026-12-21) */
+  function itemText(i) {
+    const h = i.hr;
+    if (h && h.kind === 'OT') return { title: T(h.status === 'Cancelled' ? 'nt_ot_cancelled' : 'nt_ot_pending'), body: i.docNo + ' · ' + h.date + ' ' + h.from + '–' + h.to + ' (' + h.hours + 'h)' };
+    if (h && h.kind === 'LEAVE') {
+      return { title: T(h.status === 'Cancelled' ? 'nt_leave_cancelled' : 'nt_leave_new'),
+        body: i.docNo + ' · ' + T('lv_type_' + h.type) + ' ' + h.start + (h.end !== h.start ? ' ~ ' + h.end : '') + (h.half ? ' ' + T('lv_half_' + h.half) : '') + ' (' + TF('lv_days_n', { n: h.days }) + ')' };
+    }
+    return { title: i.type === 'RIT_ASSIGNED' ? T('nt_rit_assigned') : TF('nt_new_task', { mod: i.mod }),
+      body: (i.docNo ? i.docNo + (i.rev && i.rev !== '0' ? ' R' + i.rev : '') + ' · ' : '') + (i.title || '') };
+  }
+
   async function poll() {
     if (st.polling || !navigator.onLine || !global.PMIS_API.getAuthToken()) return;
     st.polling = true;
@@ -127,8 +139,8 @@
       } else {
         fresh.forEach((i) => {
           const isRit = i.type === 'RIT_ASSIGNED';
-          notify(isRit ? T('nt_rit_assigned') : TF('nt_new_task', { mod: i.mod }),
-            (i.docNo ? i.docNo + (i.rev && i.rev !== '0' ? ' R' + i.rev : '') + ' · ' : '') + (i.title || ''),
+          const tx = itemText(i);
+          notify(tx.title, tx.body,
             { tab: isRit ? 'rit' : 'tasks', tag: 'pmis-' + i.key });
         });
       }

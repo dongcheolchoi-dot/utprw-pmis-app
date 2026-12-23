@@ -1,13 +1,17 @@
 /* U-Tapao PMIS Mobile — 🌴 휴가 통지 (2026-12-11, 서버 Code_Leave.js)
  * - 출퇴근 탭 '내 휴가' 카드: 올해 휴가 목록 + 도화 직원 연차 잔여 / 타사 직원 종류별 합계
  * - 승인 없이 통지. 병가는 당일·지난 날짜 사후 등록 가능, 나머지는 휴가 전날까지. 반차(0.5일) 포함
+ * - 개인 용무(사유 필수, 연 3일)와 적용일(2027-01-01)·공휴일은 서버 rules 를 따른다 (2026-12-21)
  * - 병가 3근무일 이상이면 진단서 제출 안내만 (첨부 없음)
  * - 서버가 옛 버전이거나 실패하면 카드를 숨긴 채 조용히 넘어간다 (출결 기능과 분리)
  */
 (function (global) {
   const st = { data: null, busy: false };
   const $ = (id) => document.getElementById(id);
-  const TYPES = ['ANNUAL', 'SICK', 'OTHER'];
+  const TYPES = ['ANNUAL', 'PERSONAL', 'SICK', 'OTHER'];
+  function rules() { return (st.data && st.data.rules) || { startDate: '', reasonTypes: ['PERSONAL', 'OTHER'], personalDays: 3, holidays: [] }; }
+  function isWorkDay(d) { return new Date(d + 'T00:00:00Z').getUTCDay() !== 0 && (rules().holidays || []).indexOf(d) === -1; }
+  function needsReason(type) { return (rules().reasonTypes || []).indexOf(type) !== -1; }
   function T(k) { return global.PMIS_I18N.t(k); }
   function TF(k, p) { return global.PMIS_I18N.tf(k, p); }
   function toast(m, c) { if (global.PMIS_APP) global.PMIS_APP.toast(m, c); }
@@ -60,9 +64,11 @@
         chips.push(a.entitled === null || a.entitled === undefined
           ? '<span class="badge badge-slate">' + escHtml(TF('lv_annual_unset', { used: fmt(a.used) })) + '</span>'
           : '<span class="badge badge-green">' + escHtml(TF('lv_annual_left', { left: fmt(a.remaining), total: fmt(a.entitled) })) + '</span>');
+        const ps = d.personal;
+        if (ps) chips.push('<span class="badge badge-blue">' + escHtml(TF('lv_personal_left', { left: fmt(ps.remaining), total: fmt(ps.entitled) })) + '</span>');
       }
       (d.types || TYPES).forEach((k) => {
-        if (d.balanceUser && k === 'ANNUAL') return;
+        if (d.balanceUser && (k === 'ANNUAL' || (k === 'PERSONAL' && d.personal))) return;
         chips.push('<span class="badge badge-slate">' + escHtml(T('lv_type_' + k) + ' ' + TF('lv_days_n', { n: fmt((d.totals || {})[k]) })) + '</span>');
       });
       sum.innerHTML = chips.join(' ');
@@ -71,7 +77,7 @@
     if (!list) return;
     const rows = (d.leaves || []).filter((r) => r.status === 'Notified' || r.end >= addDays(today(), -31));
     if (!rows.length) { list.innerHTML = '<div class="empty-box">' + escHtml(T('lv_empty')) + '</div>'; return; }
-    const cls = { ANNUAL: 'badge-green', SICK: 'badge-red', OTHER: 'badge-blue' };
+    const cls = { ANNUAL: 'badge-green', PERSONAL: 'badge-blue', SICK: 'badge-red', OTHER: 'badge-blue' };
     list.innerHTML = rows.map((r) => {
       const cancelled = r.status === 'Cancelled';
       return '<div class="ot-row' + (cancelled ? ' lv-cancelled' : '') + '">'
@@ -104,11 +110,14 @@
     e.disabled = !!half;
     let est = 0;
     if (s.value && e.value && e.value >= s.value) {
-      if (half) est = new Date(s.value + 'T00:00:00Z').getUTCDay() === 0 ? 0 : 0.5;
-      else for (let d = s.value, g = 0; d <= e.value && g < 400; d = addDays(d, 1), g++) { if (new Date(d + 'T00:00:00Z').getUTCDay() !== 0) est++; }
+      if (half) est = isWorkDay(s.value) ? 0.5 : 0;
+      else for (let d = s.value, g = 0; d <= e.value && g < 400; d = addDays(d, 1), g++) { if (isWorkDay(d)) est++; }
     }
     $('lvDaysHint').textContent = TF('lv_days_hint', { n: fmt(est) });
-    $('lvRuleNote').textContent = type === 'SICK' ? T('lv_rule_sick') : T('lv_rule_notice');
+    const sd = rules().startDate;
+    $('lvRuleNote').textContent = (sd && today() < sd ? TF('lv_start_note', { date: sd }) + ' ' : '')
+      + (type === 'SICK' ? T('lv_rule_sick') : T('lv_rule_notice'))
+      + (type === 'PERSONAL' ? ' ' + TF('lv_rule_personal', { n: rules().personalDays || 3 }) : '');
     const certDays = (st.data && st.data.sickCertDays) || 3;
     const cert = $('lvCertNote');
     cert.textContent = TF('lv_cert_notice', { days: certDays });
@@ -119,7 +128,9 @@
     const m = $('lvModal');
     if (!m) return;
     fillTypes();
-    const tomorrow = addDays(today(), 1);
+    let tomorrow = addDays(today(), 1);
+    if (rules().startDate && tomorrow < rules().startDate) tomorrow = rules().startDate;   // 적용일 전에는 그날부터
+    $('lvStartInput').min = $('lvEndInput').min = rules().startDate || '';
     $('lvStartInput').value = tomorrow;
     $('lvEndInput').value = tomorrow;
     $('lvHalfSel').value = '';
@@ -137,7 +148,7 @@
       half: $('lvHalfSel').value, reason: $('lvReasonInput').value.trim()
     };
     if (!payload.start || !payload.end) { toast(T('lv_err_LV_BAD_DATE'), 'warning'); return; }
-    if (payload.type === 'OTHER' && !payload.reason) { toast(T('lv_err_LV_REASON_REQUIRED'), 'warning'); $('lvReasonInput').focus(); return; }
+    if (needsReason(payload.type) && !payload.reason) { toast(T('lv_err_LV_REASON_REQUIRED'), 'warning'); $('lvReasonInput').focus(); return; }
     st.busy = true;
     const btn = $('lvSubmitBtn'); if (btn) btn.disabled = true;
     try {

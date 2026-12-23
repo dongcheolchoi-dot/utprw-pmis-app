@@ -1,11 +1,12 @@
 /* U-Tapao PMIS Mobile — ⏱️ O/T 신청 (2026-12-10, 서버 Code_OT.js)
  * - 출결 탭 아래 '내 O/T 신청' 카드: OT 대상자이고 관리자가 ① 직원 신청 기능을 켠 경우에만 보인다
- * - 목록은 OT 정산 기간(전월 16일 ~ 당월 15일) 기준, 대기 건은 취소 가능
+ * - 목록은 OT 정산 기간(전월 16일 ~ 당월 15일) 기준. 대기·승인 건은 취소, 당일 건은 변경 가능 (2026-12-21)
+ * - 신청 시간은 예정이고 정산은 출퇴근 기록의 실제 O/T 시간
  * - 퇴근 응답에 otPrompt 가 오면(② 퇴근 안내 스위치) 사후 신청 창을 기본값으로 연다. 저장은 직원이 [신청]을 눌러야 한다
  * - 기능이 꺼져 있거나 서버가 옛 버전이면 카드를 숨긴 채 조용히 넘어간다 (출결 기능과 분리)
  */
 (function (global) {
-  const st = { data: null, busy: false };
+  const st = { data: null, busy: false, editId: '' };
   const $ = (id) => document.getElementById(id);
   function T(k) { return global.PMIS_I18N.t(k); }
   function TF(k, p) { return global.PMIS_I18N.tf(k, p); }
@@ -18,9 +19,21 @@
     const code = res && res.code;
     if (code) {
       const v = T('ot_err_' + code);
-      if (v !== 'ot_err_' + code) return v.replace('{days}', (res.params && res.params.days) || 31);
+      if (v !== 'ot_err_' + code) return v.replace('{days}', (res.params && res.params.days) || 31).replace('{date}', (res.params && res.params.date) || '');
     }
     return (res && (res.msg || res.error)) || T('ot_err_generic');
+  }
+  /** 그 날짜의 기본 시작 시각: 평일 18:00(적용일 전 17:00), 일요일은 비움 */
+  function startFor(date) {
+    const r = (st.data && st.data.rules) || {};
+    if (!date || new Date(date + 'T00:00:00Z').getUTCDay() === 0) return '';
+    return date >= (r.restFrom || '2026-12-16') ? (r.restStart || '18:00') : (r.baseStart || '17:00');
+  }
+  function onDateChange() {
+    if (st.editId) return;
+    const f = startFor($('otDateInput').value);
+    $('otFromInput').value = f;
+    $('otToInput').value = f ? ('0' + (Number(f.slice(0, 2)) + 2)).slice(-2) + f.slice(2) : '';   // 기본 2시간
   }
   function canRequest() { const d = st.data; return !!(d && d.eligible && d.features && d.features.REQUEST); }
 
@@ -55,10 +68,11 @@
         + '<span class="small-muted">' + escHtml(r.planFrom + '–' + r.planTo + ' (' + r.planHours + 'h)') + '</span>'
         + ' <span class="badge ' + (cls[r.status] || 'badge-slate') + '">' + escHtml(T('ot_st_' + r.status)) + '</span>'
         + (r.kind === 'POST' ? ' <span class="badge badge-slate">' + escHtml(T('ot_kind_POST')) + '</span>' : '') + '</div>'
-        + '<div class="small-muted">' + escHtml(typeLabel(r.workType)) + (hrs ? ' · ' + escHtml(hrs) : '') + '</div>'
+        + '<div class="small-muted">' + escHtml(typeLabel(r.workType)) + (hrs ? ' · ' + escHtml(hrs) : '') + (r.actualHours !== null && r.actualHours !== undefined ? ' · <strong>' + escHtml(TF('ot_actual_h', { h: r.actualHours })) + '</strong>' : '') + '</div>'
         + '<div class="ot-desc">' + escHtml(r.description) + '</div>'
         + (r.status === 'Rejected' && r.rejectReason ? '<div class="ot-reject">' + escHtml(T('ot_reject_reason')) + ': ' + escHtml(r.rejectReason) + '</div>' : '')
-        + (r.status === 'Pending' ? '<button type="button" class="btn-outline-sm" data-ot-cancel="' + escHtml(r.otId) + '">' + escHtml(T('ot_btn_cancel')) + '</button>' : '')
+        + (r.canChange ? '<button type="button" class="btn-outline-sm" data-ot-change="' + escHtml(r.otId) + '">' + escHtml(T('ot_btn_change')) + '</button> ' : '')
+        + (r.canCancel || r.status === 'Pending' ? '<button type="button" class="btn-outline-sm" data-ot-cancel="' + escHtml(r.otId) + '">' + escHtml(T('ot_btn_cancel')) + '</button>' : '')
         + '</div>';
     }).join('');
   }
@@ -74,20 +88,29 @@
   }
 
   /** prompt = 퇴근 응답의 otPrompt {date, from, to, otHours} 또는 없음 */
-  function openModal(prompt) {
+  function openModal(prompt, edit) {
     const m = $('otModal');
     if (!m) return;
     fillTypes();
     const today = (st.data && st.data.today) || new Date().toISOString().slice(0, 10);
-    $('otDateInput').value = (prompt && prompt.date) || today;
-    $('otFromInput').value = (prompt && prompt.from) || (st.data && st.data.startTime) || '17:00';
-    $('otToInput').value = (prompt && prompt.to) || '';
-    $('otTypeSel').value = '';
-    $('otDescInput').value = '';
+    const sd = (st.data && st.data.rules && st.data.rules.startDate) || '';
+    const first = sd && today < sd ? sd : today;   // 적용일(2027-01-01) 전에는 그날부터
+    st.editId = edit ? edit.otId : '';
+    $('otDateInput').disabled = !!edit;
+    $('otDateInput').min = prompt || edit ? '' : first;
+    $('otDateInput').value = edit ? edit.date : ((prompt && prompt.date) || first);
+    onDateChange();
+    if (prompt) { $('otFromInput').value = prompt.from || $('otFromInput').value; $('otToInput').value = prompt.to || ''; }
+    if (edit) { $('otFromInput').value = edit.planFrom; $('otToInput').value = edit.planTo; }
+    $('otTypeSel').value = edit ? edit.workType : '';
+    $('otDescInput').value = edit ? edit.description : '';
+    const sb = $('otSubmitBtn');
+    if (sb) { sb.setAttribute('data-i18n', edit ? 'ot_btn_change' : 'ot_btn_submit'); sb.textContent = T(edit ? 'ot_btn_change' : 'ot_btn_submit'); }
     const note = $('otPromptNote');
     if (note) {
-      note.textContent = prompt ? TF('ot_prompt_note', { h: prompt.otHours }) : '';
-      note.classList.toggle('hidden', !prompt);
+      note.textContent = prompt ? TF('ot_prompt_note', { h: prompt.otHours })
+        : (edit ? T(edit.status === 'Approved' ? 'ot_change_note_approved' : 'ot_change_note') : (first !== today ? TF('ot_start_note', { date: sd }) : ''));
+      note.classList.toggle('hidden', !note.textContent);
     }
     m.classList.remove('hidden');
   }
@@ -106,9 +129,10 @@
     st.busy = true;
     const btn = $('otSubmitBtn'); if (btn) btn.disabled = true;
     try {
-      const res = await global.PMIS_API.call('submitOtRequest', payload);
+      const editId = st.editId;
+      const res = await global.PMIS_API.call(editId ? 'updateOtRequest' : 'submitOtRequest', editId ? Object.assign({ otId: editId }, payload) : payload);
       if (res && res.success) {
-        toast(TF(res.kind === 'POST' ? 'ot_saved_post' : 'ot_saved', { h: res.hours }), 'success');
+        toast(editId ? T('ot_change_done') : TF(res.kind === 'POST' ? 'ot_saved_post' : 'ot_saved', { h: res.hours }), 'success');
         closeModal();
         load();
       } else {
@@ -145,8 +169,15 @@
     on('otCloseBtn', 'click', closeModal);
     on('otLaterBtn', 'click', closeModal);
     on('otSubmitBtn', 'click', submit);
+    on('otDateInput', 'change', onDateChange);
     const list = $('otList');
     if (list) list.addEventListener('click', (ev) => {
+      const c = ev.target.closest('[data-ot-change]');
+      if (c) {
+        const req = ((st.data && st.data.requests) || []).find((r) => r.otId === c.getAttribute('data-ot-change'));
+        if (req) openModal(null, req);
+        return;
+      }
       const b = ev.target.closest('[data-ot-cancel]');
       if (b) cancel(b.getAttribute('data-ot-cancel'));
     });
