@@ -117,7 +117,7 @@
     fillTypes();
     const today = (st.data && st.data.today) || new Date().toISOString().slice(0, 10);
     const sd = (st.data && st.data.rules && st.data.rules.startDate) || '';
-    const first = sd && today < sd ? sd : today;   // 적용일(2027-01-01) 전에는 그날부터
+    const first = sd && today < sd ? sd : today;   // 적용일(12-23 부터 2026-12-23, 서버 설정) 전에는 그날부터
     st.editId = edit ? edit.otId : '';
     $('otDateInput').disabled = !!edit;
     $('otDateInput').min = prompt || edit ? '' : first;
